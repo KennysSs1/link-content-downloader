@@ -13,11 +13,18 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { cp, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { iconPng } from '../src/icons.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+// 把失败原因写成 GitHub 标注，未登录也能在运行页看到，不用猜。
+process.on('unhandledRejection', (err) => {
+  const msg = String((err && err.stack) || err)
+    .replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+  console.log(`::error title=打包失败::${msg}`);
+  process.exit(1);
+});
 const ELECTRON_VERSION = process.env.ELECTRON_VERSION || '45.8.3';
 const YT_DLP_VERSION = process.env.YT_DLP_VERSION || '2026.12.12';
 const APP_NAME = '链接内容下载器';
@@ -74,7 +81,8 @@ function unzip(zip, dest) {
   console.log(`解压 ${zip} -> ${dest}`);
   if (process.platform === 'win32') {
     // Windows 自带 bsdtar，能直接解 zip；比 Expand-Archive 快且不易卡住。
-    run('tar', ['-xf', zip, '-C', dest]);
+    // 路径要用相对的：绝对路径里的盘符冒号会被 tar 当成远程主机。
+    run('tar', ['-xf', relative(ROOT, zip), '-C', relative(ROOT, dest)], ROOT);
   } else {
     run('unzip', ['-q', '-o', zip, '-d', dest]);
   }
@@ -186,7 +194,7 @@ if (wantZip) {
   const zipPath = join(ROOT, 'dist', `link-content-downloader-windows-app-v${pkg.version}.zip`);
   await rm(zipPath, { force: true });
   if (process.platform === 'win32') {
-    run('tar', ['-a', '-cf', zipPath, '-C', join(ROOT, 'dist'), 'LinkContentDownloader-win32-x64']);
+    run('tar', ['-a', '-cf', relative(join(ROOT, 'dist'), zipPath), 'LinkContentDownloader-win32-x64'], join(ROOT, 'dist'));
   } else {
     run('zip', ['-qr', zipPath, 'LinkContentDownloader-win32-x64'], join(ROOT, 'dist'));
   }
