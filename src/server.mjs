@@ -14,7 +14,7 @@ const MAX_PAGE_BYTES = 3 * 1024 * 1024;
 const MAX_DOWNLOAD_BYTES = Number(process.env.MAX_DOWNLOAD_MB || 500) * 1024 * 1024;
 const FETCH_TIMEOUT_MS = Number(process.env.FETCH_TIMEOUT_MS || 15000);
 const USER_AGENT =
-  'Mozilla/5.0 (compatible; LinkContentDownloader/1.0; +https://github.com/KennysSs1/link-content-downloader)';
+  'Mozilla/5.0 (compatible; LinkContentDownloader/1.1.1; +https://github.com/KennysSs1/link-content-downloader)';
 
 const VIDEO_EXTS = new Set(['mp4', 'webm', 'mov', 'm4v', 'mkv', 'm3u8']);
 const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'webp', 'avif', 'bmp']);
@@ -100,6 +100,14 @@ export function sanitizeFilename(name, fallback = 'download') {
     .trim()
     .slice(0, 120);
   return clean || fallback;
+}
+
+export function downloadFilename(name, ext) {
+  const cleanExt = String(ext || '').replace(/^\./, '').toLowerCase() || 'bin';
+  const base = sanitizeFilename(name || 'download')
+    .replace(/\.[a-z0-9]+$/i, '')
+    .replace(/^[.\s]+|[.\s]+$/g, '');
+  return `${base || 'download'}.${cleanExt}`;
 }
 
 function decodeEntities(s) {
@@ -290,10 +298,10 @@ async function handleDownload(req, res, params) {
   const kind = mediaKindFromUrl(finalUrl);
   const ext = extname(new URL(finalUrl).pathname).slice(1).toLowerCase() ||
     (kind === 'video' ? 'mp4' : kind === 'gif' ? 'gif' : 'jpg');
-  const base = sanitizeFilename(params.get('name') || 'download').replace(/\.[a-z0-9]+$/i, '');
+  const filename = downloadFilename(params.get('name'), ext);
   res.writeHead(200, {
     'content-type': upstream.headers.get('content-type') || 'application/octet-stream',
-    'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(`${base}.${ext}`)}`,
+    'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
     ...(upstream.headers.get('content-length') ? { 'content-length': upstream.headers.get('content-length') } : {}),
   });
   for await (const chunk of upstream.body) res.write(chunk);
@@ -308,7 +316,7 @@ export function createAppServer() {
     const url = new URL(req.url, 'http://localhost');
     const ip = req.socket.remoteAddress || 'unknown';
     try {
-      if (url.pathname === '/api/health') return sendJson(res, 200, { ok: true, version: '1.1.0' });
+      if (url.pathname === '/api/health') return sendJson(res, 200, { ok: true, version: '1.1.1' });
       if (url.pathname === '/api/parse' && req.method === 'POST') {
         if (rateLimited(ip, 'parse', 30)) return sendJson(res, 429, { error: '解析太频繁啦，歇一分钟再试' });
         const chunks = [];

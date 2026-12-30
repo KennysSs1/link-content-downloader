@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { extractFirstUrl, extractMedia, isPrivateIp, mediaKindFromUrl, sanitizeFilename } from '../src/server.mjs';
+import { extractFirstUrl, extractMedia, isPrivateIp, mediaKindFromUrl, sanitizeFilename, downloadFilename } from '../src/server.mjs';
 
 test('extractFirstUrl pulls a link out of share text', () => {
   assert.equal(extractFirstUrl('复制打开 https://example.com/a?b=1 看看'), 'https://example.com/a?b=1');
@@ -42,4 +42,12 @@ test('extractMedia reads og tags, video and images, skipping icons', () => {
 test('sanitizeFilename strips path characters', () => {
   assert.equal(sanitizeFilename('a/b:c*d'), 'a_b_c_d');
   assert.equal(sanitizeFilename(''), 'download');
+});
+
+test('downloadFilename falls back when name is empty or only an extension', () => {
+  assert.equal(downloadFilename('', 'mp4'), 'download.mp4');
+  assert.equal(downloadFilename(null, 'jpg'), 'download.jpg');
+  assert.equal(downloadFilename('.mp4', 'mp4'), 'download.mp4');
+  assert.equal(downloadFilename('...', 'gif'), 'download.gif');
+  assert.equal(downloadFilename('我的视频.mp4', 'mp4'), '我的视频.mp4');
 });
