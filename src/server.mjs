@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { iconPng } from './icons.mjs';
 
-export const VERSION = '1.2.3';
+export const VERSION = '1.2.4';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const PUBLIC_DIR = join(ROOT, 'public');
@@ -17,7 +17,7 @@ const MAX_PAGE_BYTES = 3 * 1024 * 1024;
 const MAX_DOWNLOAD_BYTES = Number(process.env.MAX_DOWNLOAD_MB || 500) * 1024 * 1024;
 const FETCH_TIMEOUT_MS = Number(process.env.FETCH_TIMEOUT_MS || 15000);
 const USER_AGENT =
-  'Mozilla/5.0 (compatible; LinkContentDownloader/1.2.3; +https://github.com/KennysSs1/link-content-downloader)';
+  'Mozilla/5.0 (compatible; LinkContentDownloader/1.2.4; +https://github.com/KennysSs1/link-content-downloader)';
 
 const VIDEO_EXTS = new Set(['mp4', 'webm', 'mov', 'm4v', 'mkv', 'm3u8']);
 const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'webp', 'avif', 'bmp']);

@@ -205,7 +205,7 @@ if (wantZip) {
   const zipPath = join(ROOT, 'dist', `link-content-downloader-windows-app-v${pkg.version}.zip`);
   await rm(zipPath, { force: true });
   if (process.platform === 'win32') {
-    run('tar', ['-a', '-cf', relative(join(ROOT, 'dist'), zipPath), 'LinkContentDownloader-win32-x64'], join(ROOT, 'dist'));
+    run('7z', ['a', '-tzip', '-mx=5', relative(join(ROOT, 'dist'), zipPath), 'LinkContentDownloader-win32-x64'], join(ROOT, 'dist'));
   } else {
     run('zip', ['-qr', zipPath, 'LinkContentDownloader-win32-x64'], join(ROOT, 'dist'));
   }

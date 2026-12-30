@@ -1,6 +1,6 @@
 {
   "name": "link-content-downloader",
-  "version": "1.2.3",
+  "version": "1.2.4",
   "description": "粘贴链接，解析并保存公开的视频、GIF 和图片。",
   "main": "desktop/main.cjs",
   "type": "module",
