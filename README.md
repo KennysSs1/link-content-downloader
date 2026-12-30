@@ -19,6 +19,10 @@ npm start
 
 打开 http://localhost:3000 ，粘贴链接或整段分享文案，点「开始解析」。
 
+### Windows 双击启动
+
+下载 ZIP 解压后，双击 `start-windows.bat` 就行。它会自动检查 Node.js 和 yt-dlp，缺了会问你要不要用 winget 自动安装，然后启动服务并打开浏览器。用完关掉那个黑色窗口即可停止。
+
 ### 平台解析（推荐装 yt-dlp）
 
 YouTube、B站、TikTok 等平台的解析走 [yt-dlp](https://github.com/yt-dlp/yt-dlp)。没装也能跑：普通网页和直接媒体链接照常解析，平台链接会退回网页抓取，成功率低一些。
