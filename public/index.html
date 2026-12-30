@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>链接内容下载器</title>
+  <meta name="description" content="粘贴链接，解析并保存公开的视频、GIF 和图片。">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <main class="app">
+    <header class="hero">
+      <p class="eyebrow">Link Content Downloader</p>
+      <h1>链接内容下载器</h1>
+      <p class="sub">粘贴链接，解析出视频、GIF 和图片，勾选后一次保存。</p>
+      <ul class="platforms" aria-label="支持的平台">
+        <li>抖音</li><li>TikTok</li><li>YouTube</li><li>B站</li>
+        <li>Instagram</li><li>Threads</li><li>X</li><li>Facebook</li><li>普通网页</li>
+      </ul>
+    </header>
+
+    <section class="card" aria-label="解析链接">
+      <label for="linkInput">把链接或分享文案粘进来</label>
+      <textarea id="linkInput" rows="3" placeholder="例如 https://… 或整段分享文案"></textarea>
+      <button id="parseBtn" type="button">开始解析</button>
+      <p id="status" class="status" aria-live="polite"></p>
+    </section>
+
+    <section id="result" class="card hidden" aria-label="解析结果">
+      <h2 id="resultTitle"></h2>
+      <div class="toolbar">
+        <button id="selectAllBtn" type="button" class="ghost">全选</button>
+        <button id="saveBtn" type="button">保存选中</button>
+      </div>
+      <div id="grid" class="grid"></div>
+      <p class="hint">手机上保存后，在系统菜单里选「保存视频」或「保存图片」进相册；选「下载」则存到文件。</p>
+    </section>
+
+    <footer>
+      <p>只保存你自己有权保存的内容。需要登录、加密或受版权保护的内容可能解析不了。</p>
+    </footer>
+  </main>
+  <script src="/app.js" defer></script>
+</body>
+</html>
