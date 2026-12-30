@@ -1,1 +1,25 @@
-{"description":"粘贴链接，解析并保存公开的视频、GIF 和图片。","engines":{"node":">=20"},"keywords":["downloader","video-downloader","yt-dlp","media"],"license":"MIT","main":"src/server.mjs","name":"link-content-downloader","repository":{"type":"git","url":"https://github.com/KennysSs1/link-content-downloader.git"},"scripts":{"start":"node src/server.mjs","test":"node --test"},"type":"module","version":"1.0.0"}
+{
+  "description": "粘贴链接，解析并保存公开的视频、GIF 和图片。",
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "downloader",
+    "video-downloader",
+    "yt-dlp",
+    "media"
+  ],
+  "license": "MIT",
+  "main": "src/server.mjs",
+  "name": "link-content-downloader",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/KennysSs1/link-content-downloader.git"
+  },
+  "scripts": {
+    "start": "node src/server.mjs",
+    "test": "node --test"
+  },
+  "type": "module",
+  "version": "1.1.0"
+}
