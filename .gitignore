@@ -5,3 +5,5 @@ node_modules/
 *.log
 downloads/
 .DS_Store
+dist/
+desktop/bin/

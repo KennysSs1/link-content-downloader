@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { extractFirstUrl, extractMedia, isPrivateIp, mediaKindFromUrl, sanitizeFilename, downloadFilename } from '../src/server.mjs';
+import { readFile } from 'node:fs/promises';
+import { extractFirstUrl, extractMedia, isPrivateIp, mediaKindFromUrl, sanitizeFilename, downloadFilename, createAppServer, VERSION } from '../src/server.mjs';
+import { iconPng } from '../src/icons.mjs';
 
 test('extractFirstUrl pulls a link out of share text', () => {
   assert.equal(extractFirstUrl('复制打开 https://example.com/a?b=1 看看'), 'https://example.com/a?b=1');
@@ -50,4 +52,53 @@ test('downloadFilename falls back when name is empty or only an extension', () =
   assert.equal(downloadFilename('.mp4', 'mp4'), 'download.mp4');
   assert.equal(downloadFilename('...', 'gif'), 'download.gif');
   assert.equal(downloadFilename('我的视频.mp4', 'mp4'), '我的视频.mp4');
+});
+
+test('version is in sync across package.json and server', async () => {
+  const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.equal(pkg.version, VERSION);
+  assert.equal(VERSION, '1.2.0');
+});
+
+test('embedded app icons are real PNGs', () => {
+  for (const size of [180, 192, 256, 512]) {
+    const png = iconPng(size);
+    assert.ok(png.length > 1000, String(size));
+    assert.deepEqual([...png.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    assert.equal(png.readUInt32BE(16), size);
+    assert.equal(png.readUInt32BE(20), size);
+  }
+  assert.equal(iconPng(999), null);
+});
+
+test('PWA manifest, service worker and health endpoint are served', async () => {
+  const server = createAppServer();
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const health = await (await fetch(`${base}/api/health`)).json();
+    assert.deepEqual(health, { ok: true, version: '1.2.0' });
+
+    const manifestRes = await fetch(`${base}/manifest.webmanifest`);
+    assert.match(manifestRes.headers.get('content-type'), /manifest\+json/);
+    const manifest = await manifestRes.json();
+    assert.equal(manifest.display, 'standalone');
+    assert.equal(manifest.short_name, '链接下载器');
+    assert.ok(manifest.icons.some((i) => i.sizes === '512x512' && i.type === 'image/png'));
+
+    const swRes = await fetch(`${base}/sw.js`);
+    assert.equal(swRes.status, 200);
+    assert.match(await swRes.text(), /offline shell/i);
+
+    const iconRes = await fetch(`${base}/apple-touch-icon.png`);
+    assert.equal(iconRes.headers.get('content-type'), 'image/png');
+    const icon = Buffer.from(await iconRes.arrayBuffer());
+    assert.equal(icon.readUInt32BE(16), 180);
+
+    const html = await (await fetch(`${base}/`)).text();
+    assert.match(html, /apple-mobile-web-app-capable/);
+    assert.match(html, /manifest\.webmanifest/);
+  } finally {
+    server.close();
+  }
 });

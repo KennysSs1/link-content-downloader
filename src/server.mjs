@@ -5,6 +5,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { lookup } from 'node:dns/promises';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { iconPng } from './icons.mjs';
+
+export const VERSION = '1.2.0';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const PUBLIC_DIR = join(ROOT, 'public');
@@ -14,7 +17,7 @@ const MAX_PAGE_BYTES = 3 * 1024 * 1024;
 const MAX_DOWNLOAD_BYTES = Number(process.env.MAX_DOWNLOAD_MB || 500) * 1024 * 1024;
 const FETCH_TIMEOUT_MS = Number(process.env.FETCH_TIMEOUT_MS || 15000);
 const USER_AGENT =
-  'Mozilla/5.0 (compatible; LinkContentDownloader/1.1.1; +https://github.com/KennysSs1/link-content-downloader)';
+  'Mozilla/5.0 (compatible; LinkContentDownloader/1.2.0; +https://github.com/KennysSs1/link-content-downloader)';
 
 const VIDEO_EXTS = new Set(['mp4', 'webm', 'mov', 'm4v', 'mkv', 'm3u8']);
 const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'webp', 'avif', 'bmp']);
@@ -30,6 +33,16 @@ const MIME = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.ico': 'image/x-icon',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+};
+
+const ICON_ROUTES = {
+  '/apple-touch-icon.png': 180,
+  '/icon-180.png': 180,
+  '/icon-192.png': 192,
+  '/icon-256.png': 256,
+  '/icon-512.png': 512,
 };
 
 export function isPrivateIp(ip) {
@@ -316,7 +329,7 @@ export function createAppServer() {
     const url = new URL(req.url, 'http://localhost');
     const ip = req.socket.remoteAddress || 'unknown';
     try {
-      if (url.pathname === '/api/health') return sendJson(res, 200, { ok: true, version: '1.1.1' });
+      if (url.pathname === '/api/health') return sendJson(res, 200, { ok: true, version: VERSION });
       if (url.pathname === '/api/parse' && req.method === 'POST') {
         if (rateLimited(ip, 'parse', 30)) return sendJson(res, 429, { error: '解析太频繁啦，歇一分钟再试' });
         const chunks = [];
@@ -334,12 +347,19 @@ export function createAppServer() {
         return await handleDownload(req, res, url.searchParams);
       }
       if (req.method !== 'GET') return sendJson(res, 405, { error: '不支持这个请求方式' });
+      if (ICON_ROUTES[url.pathname]) {
+        res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' });
+        return res.end(iconPng(ICON_ROUTES[url.pathname]));
+      }
       const pathname = url.pathname === '/' ? '/index.html' : url.pathname;
       const filePath = normalize(join(PUBLIC_DIR, pathname));
       if (!filePath.startsWith(PUBLIC_DIR)) return sendJson(res, 403, { error: '禁止访问' });
       const data = await readFile(filePath).catch(() => null);
       if (!data) return sendJson(res, 404, { error: '页面不存在' });
-      res.writeHead(200, { 'content-type': MIME[extname(filePath)] || 'application/octet-stream' });
+      res.writeHead(200, {
+        'content-type': MIME[extname(filePath)] || 'application/octet-stream',
+        ...(pathname === '/sw.js' ? { 'cache-control': 'no-cache', 'service-worker-allowed': '/' } : {}),
+      });
       return res.end(data);
     } catch (err) {
       return sendJson(res, 400, { error: err.message || '出错啦，再试一次' });

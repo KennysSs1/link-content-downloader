@@ -6,6 +6,8 @@ const titleEl = document.getElementById('resultTitle');
 const gridEl = document.getElementById('grid');
 const selectAllBtn = document.getElementById('selectAllBtn');
 const saveBtn = document.getElementById('saveBtn');
+const installCard = document.getElementById('installCard');
+const installBtn = document.getElementById('installBtn');
 
 let items = [];
 let resultTitle = 'download';
@@ -87,6 +89,33 @@ selectAllBtn.addEventListener('click', () => {
   boxes.forEach((b) => { b.checked = !allChecked; });
   selectAllBtn.textContent = allChecked ? '全选' : '取消全选';
 });
+
+// PWA: offline shell + install hint (hidden inside the desktop app and
+// when already launched from the home screen).
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+}
+const isStandalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isElectron = /Electron/i.test(navigator.userAgent);
+let deferredInstall = null;
+window.addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault();
+  deferredInstall = event;
+  if (!isStandalone && !isElectron) {
+    installCard.classList.remove('hidden');
+    installBtn.classList.remove('hidden');
+  }
+});
+installBtn.addEventListener('click', async () => {
+  if (!deferredInstall) return;
+  deferredInstall.prompt();
+  await deferredInstall.userChoice.catch(() => {});
+  deferredInstall = null;
+  installCard.classList.add('hidden');
+});
+if (!isStandalone && !isElectron && /iPhone|iPad|iPod/i.test(navigator.userAgent)) {
+  installCard.classList.remove('hidden');
+}
 
 saveBtn.addEventListener('click', async () => {
   const checkedIds = new Set(

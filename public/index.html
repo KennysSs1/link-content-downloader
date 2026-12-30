@@ -5,6 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>链接内容下载器</title>
   <meta name="description" content="粘贴链接，解析并保存公开的视频、GIF 和图片。">
+  <meta name="theme-color" content="#0b1026">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="链接下载器">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
@@ -34,6 +42,12 @@
       </div>
       <div id="grid" class="grid"></div>
       <p class="hint">手机上保存后，在系统菜单里选「保存视频」或「保存图片」进相册；选「下载」则存到文件。</p>
+    </section>
+
+    <section id="installCard" class="card hidden" aria-label="添加到主屏幕">
+      <h2>放到手机桌面</h2>
+      <p class="hint" id="installHint">在 Safari 里点「分享」→「添加到主屏幕」，桌面就会多一个「链接下载器」图标，点开像 App 一样用。</p>
+      <button id="installBtn" type="button" class="hidden">安装到桌面</button>
     </section>
 
     <footer>
