@@ -1,6 +1,5 @@
 # 链接内容下载器
 
-[![CI](https://github.com/KennysSs1/link-content-downloader/actions/workflows/ci.yml/badge.svg)](https://github.com/KennysSs1/link-content-downloader/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 粘贴一条链接，解析出里面的视频、GIF 和图片，勾选后一次保存。手机浏览器也能用。
