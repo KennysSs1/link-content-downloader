@@ -164,6 +164,15 @@ await mkdir(appDir, { recursive: true });
 for (const dir of ['desktop', 'src', 'public']) {
   await cp(join(ROOT, dir), join(appDir, dir), { recursive: true });
 }
+// undici 让本地版抓取时能走电脑的代理；没装的话提醒一句，不假装带上了。
+const undiciDir = join(ROOT, 'node_modules', 'undici');
+if (existsSync(join(undiciDir, 'package.json'))) {
+  await mkdir(join(appDir, 'node_modules'), { recursive: true });
+  await cp(undiciDir, join(appDir, 'node_modules', 'undici'), { recursive: true });
+  console.log('已带上 undici（代理抓取）');
+} else {
+  console.warn('提醒：没找到 node_modules/undici，先 npm install 再打包，本地版才能走代理抓取。');
+}
 const pkg = JSON.parse(await readFile(join(ROOT, 'package.json'), 'utf8'));
 await writeFile(join(appDir, 'package.json'), JSON.stringify({
   name: pkg.name, version: pkg.version, description: pkg.description, main: 'desktop/main.cjs',
@@ -191,6 +200,7 @@ await writeFile(join(OUT_DIR, '使用说明.txt'), [
   '',
   `双击「${APP_NAME}.exe」就能打开，不用装 Node，也不用开浏览器。`,
   '粘贴链接，点「开始解析」，勾选后点「保存选中」，会弹出 Windows 保存窗口。',
+  '电脑上开着代理软件的话，它会自动跟随系统代理；YouTube 这类链接直连不通时，确认代理开着再试。',
   skipYtDlp
     ? '这一包没带 yt-dlp：普通网页和直接媒体链接能解析，抖音 / YouTube / B站等平台链接可能解析不了。'
     : '这一包已带 yt-dlp，抖音 / YouTube / B站等平台链接可以直接解析。',

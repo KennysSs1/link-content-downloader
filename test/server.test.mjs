@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { extractFirstUrl, extractMedia, isPrivateIp, mediaKindFromUrl, sanitizeFilename, downloadFilename, createAppServer, VERSION } from '../src/server.mjs';
+import { extractFirstUrl, extractMedia, isPrivateIp, mediaKindFromUrl, sanitizeFilename, downloadFilename, createAppServer, VERSION, normalizeProxy, proxyFromEnv, parseSystemProxy, detectLocalProxy } from '../src/server.mjs';
 import { iconPng } from '../src/icons.mjs';
 
 test('extractFirstUrl pulls a link out of share text', () => {
@@ -57,7 +57,7 @@ test('downloadFilename falls back when name is empty or only an extension', () =
 test('version is in sync across package.json and server', async () => {
   const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
   assert.equal(pkg.version, VERSION);
-  assert.equal(VERSION, '1.2.4');
+  assert.equal(VERSION, '1.2.5');
 });
 
 test('embedded app icons are real PNGs', () => {
@@ -77,7 +77,7 @@ test('PWA manifest, service worker and health endpoint are served', async () => 
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
     const health = await (await fetch(`${base}/api/health`)).json();
-    assert.deepEqual(health, { ok: true, version: '1.2.4' });
+    assert.deepEqual(health, { ok: true, version: '1.2.5' });
 
     const manifestRes = await fetch(`${base}/manifest.webmanifest`);
     assert.match(manifestRes.headers.get('content-type'), /manifest\+json/);
@@ -98,6 +98,31 @@ test('PWA manifest, service worker and health endpoint are served', async () => 
     const html = await (await fetch(`${base}/`)).text();
     assert.match(html, /apple-mobile-web-app-capable/);
     assert.match(html, /manifest\.webmanifest/);
+  } finally {
+    server.close();
+  }
+});
+
+test('proxy helpers normalize env and system proxy strings', () => {
+  assert.equal(normalizeProxy('127.0.0.1:7897'), 'http://127.0.0.1:7897');
+  assert.equal(normalizeProxy('socks5://127.0.0.1:1080'), 'socks5://127.0.0.1:1080');
+  assert.equal(normalizeProxy('ftp://127.0.0.1:21'), null);
+  assert.equal(normalizeProxy(''), null);
+  assert.equal(proxyFromEnv({ HTTPS_PROXY: 'http://127.0.0.1:7890' }), 'http://127.0.0.1:7890');
+  assert.equal(proxyFromEnv({ LINK_PROXY: '127.0.0.1:7897', HTTPS_PROXY: 'http://127.0.0.1:7890' }), 'http://127.0.0.1:7897');
+  assert.equal(proxyFromEnv({}), null);
+  assert.equal(parseSystemProxy('PROXY 127.0.0.1:7897; DIRECT'), 'http://127.0.0.1:7897');
+  assert.equal(parseSystemProxy('SOCKS5 127.0.0.1:1080'), 'socks5://127.0.0.1:1080');
+  assert.equal(parseSystemProxy('DIRECT'), null);
+});
+
+test('detectLocalProxy finds a listening local port', async () => {
+  const { createServer } = await import('node:net');
+  const server = createServer();
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const port = server.address().port;
+    assert.equal(await detectLocalProxy([port]), `http://127.0.0.1:${port}`);
   } finally {
     server.close();
   }

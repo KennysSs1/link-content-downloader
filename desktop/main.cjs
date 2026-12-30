@@ -1,7 +1,7 @@
 // Windows desktop shell (Electron). Starts the same local server the web
 // version uses, on a random localhost-only port, and shows it in an app
 // window. No browser, no console window, no pre-installed Node needed.
-const { app, BrowserWindow, Menu, shell } = require('electron');
+const { app, BrowserWindow, Menu, shell, session } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
@@ -22,7 +22,16 @@ async function startServer() {
   const ytDlp = bundledYtDlp();
   if (ytDlp && !process.env.YT_DLP_PATH) process.env.YT_DLP_PATH = ytDlp;
   const serverModule = pathToFileURL(path.join(__dirname, '..', 'src', 'server.mjs')).href;
-  const { createAppServer } = await import(serverModule);
+  const { createAppServer, parseSystemProxy } = await import(serverModule);
+  // 跟随 Windows 系统代理：浏览器能开的站，本地版也要走同一条路，
+  // 不然 YouTube 这类直连不通的站会报 fetch failed。
+  if (!process.env.LINK_PROXY) {
+    try {
+      const resolved = await session.defaultSession.resolveProxy('https://www.youtube.com/');
+      const proxy = parseSystemProxy(resolved);
+      if (proxy) process.env.LINK_PROXY = proxy;
+    } catch { /* 拿不到系统代理时，服务端还会自动探本地代理端口 */ }
+  }
   server = createAppServer();
   await new Promise((resolve, reject) => {
     server.once('error', reject);

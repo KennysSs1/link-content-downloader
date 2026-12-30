@@ -5,9 +5,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { lookup } from 'node:dns/promises';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { connect } from 'node:net';
 import { iconPng } from './icons.mjs';
 
-export const VERSION = '1.2.4';
+export const VERSION = '1.2.5';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const PUBLIC_DIR = join(ROOT, 'public');
@@ -17,7 +18,7 @@ const MAX_PAGE_BYTES = 3 * 1024 * 1024;
 const MAX_DOWNLOAD_BYTES = Number(process.env.MAX_DOWNLOAD_MB || 500) * 1024 * 1024;
 const FETCH_TIMEOUT_MS = Number(process.env.FETCH_TIMEOUT_MS || 15000);
 const USER_AGENT =
-  'Mozilla/5.0 (compatible; LinkContentDownloader/1.2.4; +https://github.com/KennysSs1/link-content-downloader)';
+  'Mozilla/5.0 (compatible; LinkContentDownloader/1.2.5; +https://github.com/KennysSs1/link-content-downloader)';
 
 const VIDEO_EXTS = new Set(['mp4', 'webm', 'mov', 'm4v', 'mkv', 'm3u8']);
 const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'webp', 'avif', 'bmp']);
@@ -71,7 +72,7 @@ export function extractFirstUrl(text) {
   return match ? match[0].replace(/[).,;!?]+$/, '') : null;
 }
 
-export async function assertPublicUrl(rawUrl) {
+export async function assertPublicUrl(rawUrl, { skipDns = false } = {}) {
   let url;
   try {
     url = new URL(rawUrl);
@@ -87,10 +88,90 @@ export async function assertPublicUrl(rawUrl) {
     if (isPrivateIp(host)) throw new Error('不允许访问内网地址');
     return url;
   }
+  // 走代理时由代理那边解析域名，本机 DNS 可能被污染或返回假地址，不能拿它判生死。
+  if (skipDns) return url;
   const records = await lookup(host, { all: true }).catch(() => []);
   if (!records.length) throw new Error('域名解析失败');
   if (records.some((r) => isPrivateIp(r.address))) throw new Error('不允许访问内网地址');
   return url;
+}
+
+// ---- 代理：本地版要跟随电脑的代理，不然浏览器能开的站它直连不上 ----
+
+export function normalizeProxy(raw) {
+  const text = String(raw || '').trim();
+  if (!text) return null;
+  try {
+    const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `http://${text}`);
+    if (!['http:', 'https:', 'socks5:', 'socks5h:'].includes(url.protocol)) return null;
+    if (!url.hostname) return null;
+    return url.href.replace(/\/$/, '');
+  } catch {
+    return null;
+  }
+}
+
+export function proxyFromEnv(env = process.env) {
+  for (const key of ['LINK_PROXY', 'HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy']) {
+    const proxy = normalizeProxy(env[key]);
+    if (proxy) return proxy;
+  }
+  return null;
+}
+
+// Electron session.resolveProxy() 返回形如 "PROXY 127.0.0.1:7897; DIRECT"。
+export function parseSystemProxy(text) {
+  for (const part of String(text || '').split(';')) {
+    const match = part.trim().match(/^(PROXY|HTTP|HTTPS|SOCKS5?)\s+(\S+)$/i);
+    if (!match) continue;
+    const scheme = { PROXY: 'http', HTTP: 'http', HTTPS: 'https', SOCKS: 'socks5', SOCKS5: 'socks5' }[match[1].toUpperCase()];
+    const proxy = normalizeProxy(`${scheme}://${match[2]}`);
+    if (proxy) return proxy;
+  }
+  return null;
+}
+
+// 常见本地代理软件的混合端口（Clash / v2rayN / sing-box 等）。
+const LOCAL_PROXY_PORTS = [7897, 7890, 10809, 1080, 20171, 33210, 7891];
+let localProxyPromise = null;
+
+export function detectLocalProxy(ports = LOCAL_PROXY_PORTS) {
+  const probe = (port) => new Promise((resolve) => {
+    const socket = connect({ host: '127.0.0.1', port });
+    const done = (ok) => { socket.destroy(); resolve(ok ? `http://127.0.0.1:${port}` : null); };
+    socket.setTimeout(300, () => done(false));
+    socket.once('connect', () => done(true));
+    socket.once('error', () => done(false));
+  });
+  return (async () => {
+    for (const port of ports) {
+      const proxy = await probe(port);
+      if (proxy) return proxy;
+    }
+    return null;
+  })();
+}
+
+function cachedLocalProxy() {
+  if (process.env.LINK_LOCAL_PROXY_AUTODETECT === '0') return Promise.resolve(null);
+  if (!localProxyPromise) localProxyPromise = detectLocalProxy();
+  return localProxyPromise;
+}
+
+const dispatcherCache = new Map();
+async function proxyDispatcher(proxy) {
+  if (!proxy || !/^https?:\/\//i.test(proxy)) return null;
+  if (!dispatcherCache.has(proxy)) {
+    dispatcherCache.set(proxy, (async () => {
+      try {
+        const { ProxyAgent } = await import('undici');
+        return new ProxyAgent(proxy);
+      } catch {
+        return null; // 没装 undici 时走不了代理抓取，yt-dlp 那条路仍可用
+      }
+    })());
+  }
+  return dispatcherCache.get(proxy);
 }
 
 export function mediaKindFromUrl(rawUrl) {
@@ -177,18 +258,21 @@ export function extractMedia(html, baseUrl) {
   return { title, items: [...videos, ...rest] };
 }
 
-async function fetchPublic(rawUrl, { maxBytes = MAX_PAGE_BYTES } = {}) {
-  let url = await assertPublicUrl(rawUrl);
+async function fetchVia(rawUrl, { maxBytes, timeoutMs, proxy }) {
+  let url = await assertPublicUrl(rawUrl, { skipDns: Boolean(proxy) });
+  const dispatcher = proxy ? await proxyDispatcher(proxy) : null;
+  if (proxy && !dispatcher) throw new Error(`代理 ${proxy} 用不了（只支持 http/https 代理抓取）`);
   for (let hop = 0; hop <= 5; hop += 1) {
     const res = await fetch(url, {
       redirect: 'manual',
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
       headers: { 'user-agent': USER_AGENT, accept: '*/*' },
+      ...(dispatcher ? { dispatcher } : {}),
     });
     if ([301, 302, 303, 307, 308].includes(res.status)) {
       const location = res.headers.get('location');
       if (!location) throw new Error('目标站点返回了无效跳转');
-      url = await assertPublicUrl(new URL(location, url).href);
+      url = await assertPublicUrl(new URL(location, url).href, { skipDns: Boolean(proxy) });
       continue;
     }
     if (!res.ok) throw new Error(`目标站点返回 ${res.status}，可能需要登录或已失效`);
@@ -197,6 +281,26 @@ async function fetchPublic(rawUrl, { maxBytes = MAX_PAGE_BYTES } = {}) {
     return { res, finalUrl: url.href };
   }
   throw new Error('跳转次数太多');
+}
+
+export async function fetchPublic(rawUrl, { maxBytes = MAX_PAGE_BYTES, timeoutMs = FETCH_TIMEOUT_MS } = {}) {
+  const proxy = proxyFromEnv();
+  try {
+    return await fetchVia(rawUrl, { maxBytes, timeoutMs, proxy });
+  } catch (err) {
+    // 目标站点明确回了话（状态码、跳转、大小）就不再换路重试。
+    if (!/fetch failed|timeout|timed out|aborted|ECONN|ENOTFOUND|EAI_AGAIN|域名解析失败/i.test(err.message || '')) throw err;
+    if (!proxy) {
+      const local = await cachedLocalProxy();
+      if (local) {
+        try {
+          return await fetchVia(rawUrl, { maxBytes, timeoutMs, proxy: local });
+        } catch { /* 落到下面统一报错 */ }
+      }
+    }
+    const host = (() => { try { return new URL(rawUrl).hostname; } catch { return '目标站点'; } })();
+    throw new Error(`连不上 ${host}：直连被挡住了${proxy ? '，代理也没通' : '，也没探到本地代理'}。如果电脑上开着代理软件，确认它开着、且系统代理已打开，再试一次哦`);
+  }
 }
 
 async function readLimited(res, maxBytes) {
@@ -210,20 +314,29 @@ async function readLimited(res, maxBytes) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-function runYtDlp(url) {
+function runYtDlp(url, proxy) {
   return new Promise((resolve) => {
     const bin = process.env.YT_DLP_PATH || 'yt-dlp';
-    const child = spawn(bin, ['-J', '--no-playlist', '--no-warnings', '--socket-timeout', '15', url], {
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
+    const args = ['-J', '--no-playlist', '--no-warnings', '--socket-timeout', '15'];
+    if (proxy) args.push('--proxy', proxy);
+    args.push(url);
+    const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
-    const timer = setTimeout(() => { child.kill('SIGKILL'); resolve(null); }, 60000);
+    let errText = '';
+    const timer = setTimeout(() => { child.kill('SIGKILL'); resolve({ info: null, error: 'yt-dlp 超时' }); }, 60000);
     child.stdout.on('data', (d) => { out += d; if (out.length > 8 * 1024 * 1024) child.kill('SIGKILL'); });
-    child.on('error', () => { clearTimeout(timer); resolve(null); });
+    child.stderr.on('data', (d) => { errText = (errText + d).slice(-2000); });
+    child.on('error', (err) => {
+      clearTimeout(timer);
+      resolve({ info: null, error: err.code === 'ENOENT' ? '没找到 yt-dlp' : err.message });
+    });
     child.on('close', (code) => {
       clearTimeout(timer);
-      if (code !== 0 || !out) return resolve(null);
-      try { resolve(JSON.parse(out)); } catch { resolve(null); }
+      if (code !== 0 || !out) {
+        const lastLine = errText.trim().split(/\r?\n/).filter(Boolean).pop() || '';
+        return resolve({ info: null, error: lastLine.replace(/^ERROR:\s*/i, '').slice(0, 200) || `yt-dlp 退出码 ${code}` });
+      }
+      try { resolve({ info: JSON.parse(out), error: null }); } catch { resolve({ info: null, error: 'yt-dlp 返回看不懂' }); }
     });
   });
 }
@@ -255,7 +368,7 @@ function itemsFromYtDlp(info) {
 export async function parseLink(input) {
   const raw = extractFirstUrl(input);
   if (!raw) throw new Error('没找到链接，把完整链接粘进来试试');
-  const url = await assertPublicUrl(raw);
+  const url = await assertPublicUrl(raw, { skipDns: Boolean(proxyFromEnv()) });
 
   const directKind = mediaKindFromUrl(url.href);
   if (directKind) {
@@ -267,15 +380,30 @@ export async function parseLink(input) {
   }
 
   const host = url.hostname.toLowerCase();
+  let ytDlpError = null;
   if (PLATFORM_HOSTS.some((h) => host === h || host.endsWith(`.${h}`))) {
-    const info = await runYtDlp(url.href);
-    if (info) {
-      const parsed = itemsFromYtDlp(info);
+    const proxy = proxyFromEnv();
+    let result = await runYtDlp(url.href, proxy);
+    if (!result.info && !proxy) {
+      // 没配系统代理时，探一下本地代理软件的常见端口再试一次。
+      const local = await cachedLocalProxy();
+      if (local) result = await runYtDlp(url.href, local);
+    }
+    ytDlpError = result.error;
+    if (result.info) {
+      const parsed = itemsFromYtDlp(result.info);
       if (parsed.items.length) return { ...parsed, sourceUrl: url.href };
     }
   }
 
-  const { res, finalUrl } = await fetchPublic(url.href);
+  let fetched;
+  try {
+    fetched = await fetchPublic(url.href);
+  } catch (err) {
+    if (ytDlpError) throw new Error(`${err.message}（抓取工具也失败了：${ytDlpError}）`);
+    throw err;
+  }
+  const { res, finalUrl } = fetched;
   const contentType = res.headers.get('content-type') || '';
   if (contentType.startsWith('video/') || contentType.startsWith('image/')) {
     const kind = contentType === 'image/gif' ? 'gif' : contentType.startsWith('video/') ? 'video' : 'image';
@@ -307,7 +435,8 @@ function sendJson(res, status, data) {
 async function handleDownload(req, res, params) {
   const target = params.get('url');
   if (!target) return sendJson(res, 400, { error: '缺少 url 参数' });
-  const { res: upstream, finalUrl } = await fetchPublic(target, { maxBytes: MAX_DOWNLOAD_BYTES });
+  // 保存大文件不能用解析页面的 15 秒超时，不然下到一半就断。
+  const { res: upstream, finalUrl } = await fetchPublic(target, { maxBytes: MAX_DOWNLOAD_BYTES, timeoutMs: 10 * 60 * 1000 });
   const kind = mediaKindFromUrl(finalUrl);
   const ext = extname(new URL(finalUrl).pathname).slice(1).toLowerCase() ||
     (kind === 'video' ? 'mp4' : kind === 'gif' ? 'gif' : 'jpg');

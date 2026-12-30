@@ -30,6 +30,11 @@ if errorlevel 1 (
   )
 )
 
+if not exist node_modules\undici\package.json (
+  echo 正在安装代理抓取组件，第一次需要等一会儿...
+  call npm install --omit=dev --no-audit --no-fund
+)
+
 set PORT=3000
 echo 正在启动链接内容下载器...
 echo 浏览器会自动打开 http://localhost:3000
