@@ -19,12 +19,14 @@ import { iconPng } from '../src/icons.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // 把失败原因写成 GitHub 标注，未登录也能在运行页看到，不用猜。
-process.on('unhandledRejection', (err) => {
+function annotateFailure(err) {
   const msg = String((err && err.stack) || err)
     .replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
   console.log(`::error title=打包失败::${msg}`);
   process.exit(1);
-});
+}
+process.on('unhandledRejection', annotateFailure);
+process.on('uncaughtException', annotateFailure);
 const ELECTRON_VERSION = process.env.ELECTRON_VERSION || '45.8.3';
 const YT_DLP_VERSION = process.env.YT_DLP_VERSION || '2026.12.12';
 const APP_NAME = '链接内容下载器';
@@ -135,17 +137,26 @@ async function setExeIcon(exePath, icoPath) {
 }
 
 await mkdir(CACHE_DIR, { recursive: true });
-const electronZipName = `electron-v${ELECTRON_VERSION}-win32-x64.zip`;
-const electronZip = await download(
-  `https://github.com/electron/electron/releases/download/v${ELECTRON_VERSION}/${electronZipName}`,
-  join(CACHE_DIR, electronZipName),
-);
-await verify(electronZip, `https://github.com/electron/electron/releases/download/v${ELECTRON_VERSION}/SHASUMS256.txt`, electronZipName);
 
 console.log('组装应用文件夹…');
 await rm(OUT_DIR, { recursive: true, force: true });
 await mkdir(OUT_DIR, { recursive: true });
-unzip(electronZip, OUT_DIR);
+
+// 优先用 npm install 已下好的 Electron（自动发布机器上装依赖时就下好了），
+// 不再重复下载解压一大包；本地没有时才走下载。
+const localElectronDist = join(ROOT, 'node_modules', 'electron', 'dist');
+if (existsSync(join(localElectronDist, 'electron.exe'))) {
+  console.log(`使用本地已安装的 Electron: ${localElectronDist}`);
+  await cp(localElectronDist, OUT_DIR, { recursive: true });
+} else {
+  const electronZipName = `electron-v${ELECTRON_VERSION}-win32-x64.zip`;
+  const electronZip = await download(
+    `https://github.com/electron/electron/releases/download/v${ELECTRON_VERSION}/${electronZipName}`,
+    join(CACHE_DIR, electronZipName),
+  );
+  await verify(electronZip, `https://github.com/electron/electron/releases/download/v${ELECTRON_VERSION}/SHASUMS256.txt`, electronZipName);
+  unzip(electronZip, OUT_DIR);
+}
 await rm(join(OUT_DIR, 'resources', 'default_app.asar'), { force: true });
 
 const appDir = join(OUT_DIR, 'resources', 'app');

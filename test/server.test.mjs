@@ -57,7 +57,7 @@ test('downloadFilename falls back when name is empty or only an extension', () =
 test('version is in sync across package.json and server', async () => {
   const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
   assert.equal(pkg.version, VERSION);
-  assert.equal(VERSION, '1.2.2');
+  assert.equal(VERSION, '1.2.3');
 });
 
 test('embedded app icons are real PNGs', () => {
@@ -77,7 +77,7 @@ test('PWA manifest, service worker and health endpoint are served', async () => 
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
     const health = await (await fetch(`${base}/api/health`)).json();
-    assert.deepEqual(health, { ok: true, version: '1.2.2' });
+    assert.deepEqual(health, { ok: true, version: '1.2.3' });
 
     const manifestRes = await fetch(`${base}/manifest.webmanifest`);
     assert.match(manifestRes.headers.get('content-type'), /manifest\+json/);
