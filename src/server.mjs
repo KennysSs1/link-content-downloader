@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { connect } from 'node:net';
 import { iconPng } from './icons.mjs';
 
-export const VERSION = '1.2.6';
+export const VERSION = '1.2.7';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const PUBLIC_DIR = join(ROOT, 'public');
@@ -18,7 +18,7 @@ const MAX_PAGE_BYTES = 3 * 1024 * 1024;
 const MAX_DOWNLOAD_BYTES = Number(process.env.MAX_DOWNLOAD_MB || 500) * 1024 * 1024;
 const FETCH_TIMEOUT_MS = Number(process.env.FETCH_TIMEOUT_MS || 15000);
 const USER_AGENT =
-  'Mozilla/5.0 (compatible; LinkContentDownloader/1.2.6; +https://github.com/KennysSs1/link-content-downloader)';
+  'Mozilla/5.0 (compatible; LinkContentDownloader/1.2.7; +https://github.com/KennysSs1/link-content-downloader)';
 
 const VIDEO_EXTS = new Set(['mp4', 'webm', 'mov', 'm4v', 'mkv', 'm3u8']);
 const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'webp', 'avif', 'bmp']);
@@ -316,7 +316,7 @@ async function readLimited(res, maxBytes) {
 
 export function friendlyYtDlpError(raw) {
   const text = String(raw || '');
-  if (/sign in to confirm|not a bot/i.test(text)) return '平台把当前网络当机器人拦住了，换个代理节点再试试';
+  if (/sign in to confirm|not a bot/i.test(text)) return '平台把当前网络当机器人拦住了，换个代理节点，或勾选「用浏览器登录状态」再试试';
   if (/age|inappropriate for some users/i.test(text)) return '这条有年龄限制，不登录看不了';
   if (/private video/i.test(text)) return '这是私密视频，公开链接抓不了';
   if (/this video is unavailable|video unavailable/i.test(text)) return '这条视频在当前网络地区看不了，可能是地区限制、已删除，或需要登录；换个代理节点再试试';
@@ -324,7 +324,22 @@ export function friendlyYtDlpError(raw) {
   return text;
 }
 
-function runYtDlp(url, proxy) {
+// 被平台拦时依次换办法重试：先换 YouTube 播放端，用户勾选后
+// 再借浏览器登录状态（cookies 只在本机被 yt-dlp 读取，不上传）。
+export function ytDlpAttempts(host, useBrowserCookies) {
+  const attempts = [[]];
+  if (/(^|\.)youtube\.com$/.test(host) || host === 'youtu.be') {
+    attempts.push(['--extractor-args', 'youtube:player_client=tv,web_safari,mweb,android_vr']);
+  }
+  if (useBrowserCookies) {
+    for (const browser of ['edge', 'chrome', 'firefox']) {
+      attempts.push(['--cookies-from-browser', browser]);
+    }
+  }
+  return attempts;
+}
+
+function runYtDlp(url, proxy, extraArgs = []) {
   return new Promise((resolve) => {
     const bin = process.env.YT_DLP_PATH || 'yt-dlp';
     // YouTube 现在要求抓取工具带 JS 解码组件，不然很多视频抓不到格式。
@@ -333,7 +348,7 @@ function runYtDlp(url, proxy) {
     const args = ['-J', '--no-playlist', '--no-warnings', '--socket-timeout', '15',
       '--js-runtimes', jsRuntime, '--remote-components', 'ejs:github'];
     if (proxy) args.push('--proxy', proxy);
-    args.push(url);
+    args.push(...extraArgs, url);
     const child = spawn(bin, args, {
       stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env, ...(process.env.LINK_JS_RUNTIME ? { ELECTRON_RUN_AS_NODE: '1' } : {}) },
@@ -382,7 +397,7 @@ function itemsFromYtDlp(info) {
   return { title: info.title || entries[0]?.title || '未命名', items };
 }
 
-export async function parseLink(input) {
+export async function parseLink(input, { useBrowserCookies = false } = {}) {
   const raw = extractFirstUrl(input);
   if (!raw) throw new Error('没找到链接，把完整链接粘进来试试');
   const url = await assertPublicUrl(raw, { skipDns: Boolean(proxyFromEnv()) });
@@ -399,17 +414,21 @@ export async function parseLink(input) {
   const host = url.hostname.toLowerCase();
   let ytDlpError = null;
   if (PLATFORM_HOSTS.some((h) => host === h || host.endsWith(`.${h}`))) {
-    const proxy = proxyFromEnv();
-    let result = await runYtDlp(url.href, proxy);
-    if (!result.info && !proxy) {
-      // 没配系统代理时，探一下本地代理软件的常见端口再试一次。
-      const local = await cachedLocalProxy();
-      if (local) result = await runYtDlp(url.href, local);
+    let proxy = proxyFromEnv();
+    if (!proxy) {
+      // 没配系统代理时，探一下本地代理软件的常见端口。
+      proxy = await cachedLocalProxy();
     }
-    ytDlpError = result.error;
-    if (result.info) {
-      const parsed = itemsFromYtDlp(result.info);
-      if (parsed.items.length) return { ...parsed, sourceUrl: url.href };
+    for (const extraArgs of ytDlpAttempts(host, useBrowserCookies)) {
+      const result = await runYtDlp(url.href, proxy, extraArgs);
+      if (result.info) {
+        const parsed = itemsFromYtDlp(result.info);
+        if (parsed.items.length) return { ...parsed, sourceUrl: url.href };
+      }
+      // 保留第一条真原因，后面重试的报错（比如没装某个浏览器）不盖掉它。
+      if (!ytDlpError || /机器人|地区|年龄|私密|登录/.test(result.error || '')) {
+        ytDlpError = result.error || ytDlpError;
+      }
     }
   }
 
@@ -488,7 +507,7 @@ export function createAppServer() {
           chunks.push(chunk);
         }
         const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
-        return sendJson(res, 200, await parseLink(body.url || body.text || ''));
+        return sendJson(res, 200, await parseLink(body.url || body.text || '', { useBrowserCookies: body.useBrowserCookies === true }));
       }
       if (url.pathname === '/api/download' && req.method === 'GET') {
         if (rateLimited(ip, 'download', 60)) return sendJson(res, 429, { error: '下载太频繁啦，歇一分钟再试' });

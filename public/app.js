@@ -8,6 +8,9 @@ const selectAllBtn = document.getElementById('selectAllBtn');
 const saveBtn = document.getElementById('saveBtn');
 const installCard = document.getElementById('installCard');
 const installBtn = document.getElementById('installBtn');
+const cookiesCheck = document.getElementById('cookiesCheck');
+cookiesCheck.checked = localStorage.getItem('useBrowserCookies') === '1';
+cookiesCheck.addEventListener('change', () => localStorage.setItem('useBrowserCookies', cookiesCheck.checked ? '1' : '0'));
 
 let items = [];
 let resultTitle = 'download';
@@ -64,7 +67,7 @@ async function parse() {
     const res = await fetch('/api/parse', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ url: text }),
+      body: JSON.stringify({ url: text, useBrowserCookies: cookiesCheck.checked }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || '解析失败');

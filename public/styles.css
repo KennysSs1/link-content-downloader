@@ -46,6 +46,8 @@ button:disabled { opacity: .55; cursor: wait; }
 button.ghost { background: transparent; border: 1px solid var(--border); color: var(--text); }
 :focus-visible { outline: 3px solid #ffd166; outline-offset: 2px; }
 #parseBtn { width: 100%; margin-top: 12px; }
+.check { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 14px; color: var(--muted); cursor: pointer; }
+.check input[type="checkbox"] { width: 20px; height: 20px; flex: none; accent-color: var(--accent); }
 .status { min-height: 24px; color: var(--muted); line-height: 1.6; }
 .status.error { color: #ffb3c7; }
 .hidden { display: none; }
