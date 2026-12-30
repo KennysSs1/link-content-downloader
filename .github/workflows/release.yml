@@ -1,0 +1,52 @@
+name: 发布 Windows 应用版
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/release.yml
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 安装打包依赖
+        run: npm install
+      - name: 跑测试
+        run: npm test
+      - name: 打包 Windows 应用版
+        run: node scripts/build-windows.mjs --zip
+      - name: 生成更新日志（新增 / 修复）
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $changelog = Get-Content CHANGELOG.md -Raw
+          $pattern = "(?ms)^## v$([regex]::Escape($version))\s*\n(.*?)(?=^## v|\z)"
+          $match = [regex]::Match($changelog, $pattern)
+          if (-not $match.Success) { throw "CHANGELOG.md 里没有 v$version 的更新日志" }
+          $notes = "## 更新日志`n`n" + $match.Groups[1].Value.Trim() + "`n`n---`n`n解压后双击「链接内容下载器.exe」打开，不用预装 Node / yt-dlp。程序未做代码签名，Windows 首次打开可能提示未知发布者，点「更多信息 → 仍要运行」。只保存你自己有权保存的内容。`n"
+          Set-Content -Path release-notes.md -Value $notes -Encoding utf8
+          "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: 发布 Release 并上传应用包
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "v$env:VERSION"
+          $zip = "dist/link-content-downloader-windows-app-v$env:VERSION.zip"
+          if (-not (Test-Path $zip)) { throw "没找到应用包 $zip" }
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $zip --clobber
+            gh release edit $tag --title "链接内容下载器 $tag" --notes-file release-notes.md
+          } else {
+            gh release create $tag $zip --title "链接内容下载器 $tag" --notes-file release-notes.md --target $env:GITHUB_SHA
+          }
