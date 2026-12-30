@@ -21,6 +21,9 @@ function bundledYtDlp() {
 async function startServer() {
   const ytDlp = bundledYtDlp();
   if (ytDlp && !process.env.YT_DLP_PATH) process.env.YT_DLP_PATH = ytDlp;
+  // 让 yt-dlp 拿 Electron 本体当 Node 用，补上 YouTube 需要的 JS 解码组件，
+  // 不用再单独打包一个运行时。
+  if (!process.env.LINK_JS_RUNTIME) process.env.LINK_JS_RUNTIME = process.execPath;
   const serverModule = pathToFileURL(path.join(__dirname, '..', 'src', 'server.mjs')).href;
   const { createAppServer, parseSystemProxy } = await import(serverModule);
   // 跟随 Windows 系统代理：浏览器能开的站，本地版也要走同一条路，

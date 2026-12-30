@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { connect } from 'node:net';
 import { iconPng } from './icons.mjs';
 
-export const VERSION = '1.2.5';
+export const VERSION = '1.2.6';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const PUBLIC_DIR = join(ROOT, 'public');
@@ -18,7 +18,7 @@ const MAX_PAGE_BYTES = 3 * 1024 * 1024;
 const MAX_DOWNLOAD_BYTES = Number(process.env.MAX_DOWNLOAD_MB || 500) * 1024 * 1024;
 const FETCH_TIMEOUT_MS = Number(process.env.FETCH_TIMEOUT_MS || 15000);
 const USER_AGENT =
-  'Mozilla/5.0 (compatible; LinkContentDownloader/1.2.5; +https://github.com/KennysSs1/link-content-downloader)';
+  'Mozilla/5.0 (compatible; LinkContentDownloader/1.2.6; +https://github.com/KennysSs1/link-content-downloader)';
 
 const VIDEO_EXTS = new Set(['mp4', 'webm', 'mov', 'm4v', 'mkv', 'm3u8']);
 const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'webp', 'avif', 'bmp']);
@@ -314,13 +314,30 @@ async function readLimited(res, maxBytes) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
+export function friendlyYtDlpError(raw) {
+  const text = String(raw || '');
+  if (/sign in to confirm|not a bot/i.test(text)) return '平台把当前网络当机器人拦住了，换个代理节点再试试';
+  if (/age|inappropriate for some users/i.test(text)) return '这条有年龄限制，不登录看不了';
+  if (/private video/i.test(text)) return '这是私密视频，公开链接抓不了';
+  if (/this video is unavailable|video unavailable/i.test(text)) return '这条视频在当前网络地区看不了，可能是地区限制、已删除，或需要登录；换个代理节点再试试';
+  if (/login required|please log in|sign in/i.test(text)) return '平台要求登录才能看这条';
+  return text;
+}
+
 function runYtDlp(url, proxy) {
   return new Promise((resolve) => {
     const bin = process.env.YT_DLP_PATH || 'yt-dlp';
-    const args = ['-J', '--no-playlist', '--no-warnings', '--socket-timeout', '15'];
+    // YouTube 现在要求抓取工具带 JS 解码组件，不然很多视频抓不到格式。
+    // Windows 应用版把 Electron 本体当 Node 用（LINK_JS_RUNTIME），源码版用 PATH 里的 node。
+    const jsRuntime = process.env.LINK_JS_RUNTIME ? `node:${process.env.LINK_JS_RUNTIME}` : 'node';
+    const args = ['-J', '--no-playlist', '--no-warnings', '--socket-timeout', '15',
+      '--js-runtimes', jsRuntime, '--remote-components', 'ejs:github'];
     if (proxy) args.push('--proxy', proxy);
     args.push(url);
-    const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(bin, args, {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, ...(process.env.LINK_JS_RUNTIME ? { ELECTRON_RUN_AS_NODE: '1' } : {}) },
+    });
     let out = '';
     let errText = '';
     const timer = setTimeout(() => { child.kill('SIGKILL'); resolve({ info: null, error: 'yt-dlp 超时' }); }, 60000);
@@ -334,7 +351,7 @@ function runYtDlp(url, proxy) {
       clearTimeout(timer);
       if (code !== 0 || !out) {
         const lastLine = errText.trim().split(/\r?\n/).filter(Boolean).pop() || '';
-        return resolve({ info: null, error: lastLine.replace(/^ERROR:\s*/i, '').slice(0, 200) || `yt-dlp 退出码 ${code}` });
+        return resolve({ info: null, error: friendlyYtDlpError(lastLine.replace(/^ERROR:\s*/i, '').slice(0, 200)) || `yt-dlp 退出码 ${code}` });
       }
       try { resolve({ info: JSON.parse(out), error: null }); } catch { resolve({ info: null, error: 'yt-dlp 返回看不懂' }); }
     });
@@ -412,7 +429,9 @@ export async function parseLink(input) {
   const html = await readLimited(res, MAX_PAGE_BYTES);
   const parsed = extractMedia(html, finalUrl);
   if (!parsed.items.length) {
-    throw new Error('这条链接没解析出可保存的视频或图片，可能需要登录，或平台暂时拦住了');
+    throw new Error(ytDlpError
+      ? `这条链接没解析出可保存的视频或图片。抓取工具说：${ytDlpError}`
+      : '这条链接没解析出可保存的视频或图片，可能需要登录，或平台暂时拦住了');
   }
   return { ...parsed, sourceUrl: finalUrl };
 }
