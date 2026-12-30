@@ -28,11 +28,25 @@ const skipYtDlp = process.argv.includes('--skip-yt-dlp');
 
 async function download(url, dest) {
   if (existsSync(dest) && (await stat(dest)).size > 0) return dest;
-  console.log(`下载 ${url}`);
-  const res = await fetch(url, { redirect: 'follow' });
-  if (!res.ok) throw new Error(`下载失败 ${res.status}: ${url}`);
-  await writeFile(dest, Buffer.from(await res.arrayBuffer()));
-  return dest;
+  let lastErr;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      console.log(`下载（第 ${attempt} 次）${url}`);
+      const res = await fetch(url, {
+        redirect: 'follow',
+        headers: { 'user-agent': 'link-content-downloader-build' },
+      });
+      if (!res.ok) throw new Error(`下载失败 ${res.status}: ${url}`);
+      await writeFile(dest, Buffer.from(await res.arrayBuffer()));
+      console.log(`下载完成 ${dest} (${((await stat(dest)).size / 1024 / 1024).toFixed(1)} MB)`);
+      return dest;
+    } catch (err) {
+      lastErr = err;
+      console.warn(`下载失败，准备重试：${err.message}`);
+      await rm(dest, { force: true });
+    }
+  }
+  throw lastErr;
 }
 
 async function sha256(file) {
@@ -57,8 +71,10 @@ function run(cmd, args, cwd) {
 }
 
 function unzip(zip, dest) {
+  console.log(`解压 ${zip} -> ${dest}`);
   if (process.platform === 'win32') {
-    run('powershell', ['-NoProfile', '-Command', `Expand-Archive -Force -LiteralPath '${zip}' -DestinationPath '${dest}'`]);
+    // Windows 自带 bsdtar，能直接解 zip；比 Expand-Archive 快且不易卡住。
+    run('tar', ['-xf', zip, '-C', dest]);
   } else {
     run('unzip', ['-q', '-o', zip, '-d', dest]);
   }
@@ -118,6 +134,7 @@ const electronZip = await download(
 );
 await verify(electronZip, `https://github.com/electron/electron/releases/download/v${ELECTRON_VERSION}/SHASUMS256.txt`, electronZipName);
 
+console.log('组装应用文件夹…');
 await rm(OUT_DIR, { recursive: true, force: true });
 await mkdir(OUT_DIR, { recursive: true });
 unzip(electronZip, OUT_DIR);
@@ -137,6 +154,7 @@ const icoPath = join(CACHE_DIR, 'app-icon.ico');
 await writeFile(icoPath, buildIco());
 
 if (!skipYtDlp) {
+  console.log('准备 yt-dlp…');
   const ytDlp = await download(
     `https://github.com/yt-dlp/yt-dlp/releases/download/${YT_DLP_VERSION}/yt-dlp.exe`,
     join(CACHE_DIR, `yt-dlp-${YT_DLP_VERSION}.exe`),
@@ -168,7 +186,7 @@ if (wantZip) {
   const zipPath = join(ROOT, 'dist', `link-content-downloader-windows-app-v${pkg.version}.zip`);
   await rm(zipPath, { force: true });
   if (process.platform === 'win32') {
-    run('powershell', ['-NoProfile', '-Command', `Compress-Archive -Force -Path '${OUT_DIR}' -DestinationPath '${zipPath}'`]);
+    run('tar', ['-a', '-cf', zipPath, '-C', join(ROOT, 'dist'), 'LinkContentDownloader-win32-x64']);
   } else {
     run('zip', ['-qr', zipPath, 'LinkContentDownloader-win32-x64'], join(ROOT, 'dist'));
   }
